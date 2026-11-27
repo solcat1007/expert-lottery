@@ -1,0 +1,12 @@
+{
+  "name": "专家系统抽奖 · Expert Lottery",
+  "short_name": "专家抽奖",
+  "description": "规则驱动的专家系统抽奖，公平可审计",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0c0e14",
+  "theme_color": "#26a69a",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

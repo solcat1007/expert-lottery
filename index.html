@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>专家系统抽奖 · Expert Lottery</title>
+<meta name="description" content="由专家系统推理引擎驱动的静态抽奖页面：规则库 + 置信度 + 公平性审计 + 完整推理轨迹">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg">
+<meta name="theme-color" content="#26a69a">
+<style>
+:root{
+  --bg:#0c0e14; --surface:#151922; --surface-2:#1c212c; --line:#2a3140;
+  --text:#e8ecf4; --soft:#9aa5b8; --mute:#5f6b80;
+  --accent:#26a69a; --accent-2:#42a5f5; --gold:#ffca28; --danger:#ef5350;
+  --r-lg:20px; --r-md:14px; --r-sm:10px; --ease:cubic-bezier(.4,0,.2,1);
+  --shadow:0 8px 32px rgba(0,0,0,.4);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;
+  background:var(--bg);color:var(--text);min-height:100dvh;
+  padding:24px;line-height:1.6;-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(80% 50% at 50% 0%,rgba(38,166,154,.08),transparent 60%);
+}
+.wrap{max-width:1120px;margin:0 auto}
+header{text-align:center;margin-bottom:28px}
+header h1{font-size:28px;font-weight:700;letter-spacing:1px}
+header h1 .g{color:var(--accent)}
+header p{color:var(--soft);font-size:14px;margin-top:8px}
+.badge{display:inline-block;font-size:11px;letter-spacing:2px;color:var(--accent);
+  border:1px solid var(--accent);border-radius:99px;padding:4px 14px;margin-bottom:12px}
+
+.grid{display:grid;grid-template-columns:1fr 340px;gap:20px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:22px;box-shadow:var(--shadow)}
+.card h2{font-size:15px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.card h2 .n{width:22px;height:22px;border-radius:6px;background:var(--accent);color:#fff;
+  display:grid;place-items:center;font-size:11px}
+
+/* 抽奖舞台 */
+.stage{position:relative;height:420px;display:grid;place-items:center;overflow:hidden;
+  background:radial-gradient(circle at 50% 40%,rgba(38,166,154,.10),transparent 65%);
+  border-radius:var(--r-md);border:1px solid var(--line);margin-bottom:18px}
+.wheel{width:320px;height:320px;border-radius:50%;position:relative;
+  border:8px solid #0a0c11;box-shadow:0 0 0 4px #2a3140,0 0 40px rgba(38,166,154,.15);
+  transition:transform 4s cubic-bezier(.15,.85,.2,1);will-change:transform}
+.wheel::after{content:'';position:absolute;top:50%;left:50%;width:22px;height:22px;
+  transform:translate(-50%,-50%);border-radius:50%;background:#0a0c11;border:4px solid var(--gold)}
+.pointer{position:absolute;top:-2px;left:50%;transform:translateX(-50%);z-index:3;
+  width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;
+  border-top:26px solid var(--gold);filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
+.center-label{position:absolute;top:52%;left:50%;transform:translate(-50%,-50%);
+  text-align:center;z-index:2;pointer-events:none}
+.center-label .t{font-size:11px;color:var(--soft);letter-spacing:2px}
+.center-label .v{font-size:26px;font-weight:700;color:var(--gold);margin-top:2px}
+
+.controls{display:flex;gap:10px;flex-wrap:wrap}
+.btn{padding:12px 28px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;
+  border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2);
+  color:var(--text);transition:all .2s var(--ease)}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent);flex:1}
+.btn.primary:disabled{opacity:.5;cursor:not-allowed}
+.btn.gold{background:var(--gold);color:#1a1a1a;border-color:var(--gold)}
+
+/* 侧栏 */
+.field{margin-bottom:14px}
+.field label{display:block;font-size:11px;color:var(--soft);margin-bottom:6px;letter-spacing:1px}
+.field input,.field select{width:100%;padding:10px 12px;background:var(--surface-2);
+  border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text);font-family:inherit;font-size:13px}
+.field input:focus,.field select:focus{outline:none;border-color:var(--accent)}
+
+.trace{max-height:300px;overflow:auto;font:11px/1.8 ui-monospace,SFMono-Regular,monospace;
+  background:var(--surface-2);border-radius:var(--r-sm);padding:12px;border:1px solid var(--line)}
+.trace .s{color:var(--mute)}
+.trace .fire{color:var(--accent-2)}
+.trace .assert{color:var(--gold)}
+.trace .goal{color:var(--accent)}
+.trace .warn{color:var(--danger)}
+
+/* 结果弹窗 */
+.result{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;place-items:center;
+  z-index:100;backdrop-filter:blur(8px)}
+.result.show{display:grid;animation:fade .3s}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.result-box{background:var(--surface);border:1px solid var(--gold);border-radius:24px;
+  padding:40px;text-align:center;max-width:420px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.result-box .icon{font-size:56px;margin-bottom:12px}
+.result-box .label{font-size:12px;color:var(--soft);letter-spacing:3px}
+.result-box .prize{font-size:32px;font-weight:800;color:var(--gold);margin:12px 0}
+.result-box .cf{font-size:12px;color:var(--accent);margin-bottom:20px}
+.result-box .why{text-align:left;background:var(--surface-2);border-radius:12px;padding:14px;
+  font-size:12px;color:var(--soft);margin-bottom:20px;line-height:1.7}
+.result-box .why b{color:var(--text)}
+
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}
+.stat{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:12px;text-align:center}
+.stat .k{font-size:10px;color:var(--mute);letter-spacing:1px}
+.stat .v{font-size:20px;font-weight:700;color:var(--accent);margin-top:4px}
+
+/* 规则库 */
+.rules-list{max-height:260px;overflow:auto;font-size:12px}
+.rule-item{padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);
+  border-radius:10px;margin-bottom:8px;line-height:1.6}
+.rule-item .rid{color:var(--accent-2);font-family:monospace;font-size:11px}
+.rule-item .rcf{color:var(--gold);float:right;font-size:11px}
+.rule-item .rdesc{color:var(--soft);margin-top:4px}
+
+footer{text-align:center;color:var(--mute);font-size:11px;margin-top:30px;letter-spacing:1px}
+.egg-hint{color:var(--accent);cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="badge">EXPERT SYSTEM POWERED</div>
+  <h1>专家系统<span class="g">抽奖</span></h1>
+  <p>不是随机数——是规则推理。每一次抽奖都有可追溯的推理轨迹与置信度。</p>
+</header>
+
+<div class="grid">
+  <!-- 主区 -->
+  <div class="card">
+    <h2><span class="n">1</span>抽奖舞台 · 推理驱动转盘</h2>
+    <div class="stage">
+      <div class="pointer"></div>
+      <div class="wheel" id="wheel"></div>
+      <div class="center-label">
+        <div class="t">EXPERT</div>
+        <div class="v" id="centerPrize">?</div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="btn primary" id="drawBtn">🎲 开始推理抽奖</button>
+      <button class="btn" id="auditBtn">📋 公平性审计</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">抽奖次数</div><div class="v" id="statDraws">0</div></div>
+      <div class="stat"><div class="k">触发规则</div><div class="v" id="statRules">0</div></div>
+      <div class="stat"><div class="k">平均置信度</div><div class="v" id="statCF">—</div></div>
+      <div class="stat"><div class="k">熵值(公平)</div><div class="v" id="statEntropy">—</div></div>
+    </div>
+  </div>
+
+  <!-- 侧栏 -->
+  <div>
+    <div class="card" style="margin-bottom:20px">
+      <h2><span class="n">2</span>推理条件 · 输入事实</h2>
+      <div class="field"><label>参与者等级</label>
+        <select id="fLevel">
+          <option value="new">新用户</option>
+          <option value="regular" selected>普通用户</option>
+          <option value="vip">VIP 会员</option>
+          <option value="svip">SVIP 至尊</option>
+        </select>
+      </div>
+      <div class="field"><label>参与次数</label>
+        <input type="number" id="fTimes" value="3" min="1" max="999"></div>
+      <div class="field"><label>距上次中奖（次）</label>
+        <input type="number" id="fSince" value="5" min="0" max="999"></div>
+      <div class="field"><label>活跃度评分（0-100）</label>
+        <input type="number" id="fActive" value="65" min="0" max="100"></div>
+      <div class="field"><label>奖池规模</label>
+        <select id="fPool">
+          <option value="small">小型奖池</option>
+          <option value="medium" selected>中型奖池</option>
+          <option value="large">大型奖池</option>
+        </select>
+      </div>
+      <div class="field"><label>推理策略</label>
+        <select id="fStrategy">
+          <option value="priority">优先级优先</option>
+          <option value="fairness" selected>公平性优先</option>
+          <option value="recency">新鲜度优先</option>
+          <option value="random">随机探索</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px">
+      <h2><span class="n">3</span>推理轨迹 · 实时</h2>
+      <div class="trace" id="trace"><div class="s">等待抽奖…</div></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">4</span>规则库 · <span id="ruleCount">0</span> 条</h2>
+      <div class="rules-list" id="rules"></div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  SOLCAT EXPERT SYSTEM v2.0 · 正向链推理 + 确定性因子 + 冲突消解 &nbsp;|&nbsp;
+  <span class="egg-hint" id="eggHint">☠ 彩蛋秘籍</span>
+</footer>
+</div>
+
+<!-- 结果弹窗 -->
+<div class="result" id="result">
+  <div class="result-box">
+    <div class="icon" id="rIcon">🎉</div>
+    <div class="label">推 理 结 果</div>
+    <div class="prize" id="rPrize">一等奖</div>
+    <div class="cf" id="rCF">置信度 92.0%</div>
+    <div class="why" id="rWhy"></div>
+    <button class="btn gold" onclick="document.getElementById('result').classList.remove('show')" style="width:100%">收下奖品</button>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+ * 专家系统抽奖引擎 —— 纯前端实现
+ * 规则库 + 正向链推理 + CF 确定性因子 + 冲突消解 + 解释追踪
+ * ============================================================ */
+'use strict';
+
+const OPERATORS = {
+  '==': (a,b)=>a==b, '!=':(a,b)=>a!=b, '>':(a,b)=>a>b, '>=':(a,b)=>a>=b,
+  '<':(a,b)=>a<b, '<=':(a,b)=>a<=b, 'in':(a,b)=>b.includes(a),
+  'contains':(a,b)=>String(a).includes(b)
+};
+
+// 奖品及颜色
+const PRIZES = [
+  {name:'谢谢参与', color:'#37474f', icon:'😢', weight:30},
+  {name:'参与奖',   color:'#26a69a', icon:'🎁', weight:25},
+  {name:'三等奖',   color:'#42a5f5', icon:'🥉', weight:18},
+  {name:'二等奖',   color:'#ab47bc', icon:'🥈', weight:12},
+  {name:'一等奖',   color:'#ffca28', icon:'🥇', weight:10},
+  {name:'特等奖',   color:'#ef5350', icon:'👑', weight:5},
+];
+
+// ============ 专家系统规则库 ============
+// 每条规则：IF 条件 THEN 调整奖品权重（CF = 规则强度）
+const RULES = [
+  {id:'R01', name:'新用户关怀', cf:0.85, priority:5,
+   desc:'新用户降低空奖概率',
+   conds:[{key:'level',op:'==',val:'new'}],
+   act:{prize:'谢谢参与', delta:-12}},
+  {id:'R02', name:'新手奖励', cf:0.90, priority:6,
+   desc:'新用户提升参与奖概率',
+   conds:[{key:'level',op:'==',val:'new'}],
+   act:{prize:'参与奖', delta:+15}},
+  {id:'R03', name:'VIP 尊享', cf:0.92, priority:8,
+   desc:'VIP 提升高奖项概率',
+   conds:[{key:'level',op:'==',val:'vip'}],
+   act:{prize:'一等奖', delta:+12}},
+  {id:'R04', name:'SVIP 特权', cf:0.95, priority:10,
+   desc:'SVIP 大幅提升特等奖概率',
+   conds:[{key:'level',op:'==',val:'svip'}],
+   act:{prize:'特等奖', delta:+18}},
+  {id:'R05', name:'幸运累积', cf:0.88, priority:9,
+   desc:'长时间未中奖提升高奖概率',
+   conds:[{key:'since',op:'>=',val:10}],
+   act:{prize:'三等奖', delta:+14}},
+  {id:'R06', name:'超级幸运累积', cf:0.93, priority:11,
+   desc:'超长时间未中奖大幅提升一等奖',
+   conds:[{key:'since',op:'>=',val:20}],
+   act:{prize:'一等奖', delta:+16}},
+  {id:'R07', name:'活跃奖励', cf:0.82, priority:7,
+   desc:'高活跃用户提升中奖率',
+   conds:[{key:'active',op:'>=',val:80}],
+   act:{prize:'谢谢参与', delta:-10}},
+  {id:'R08', name:'低活跃安抚', cf:0.78, priority:5,
+   desc:'低活跃用户给予安慰奖',
+   conds:[{key:'active',op:'<',val:30}],
+   act:{prize:'参与奖', delta:+10}},
+  {id:'R09', name:'老手保护', cf:0.80, priority:6,
+   desc:'参与次数多降低空奖',
+   conds:[{key:'times',op:'>=',val:20}],
+   act:{prize:'谢谢参与', delta:-8}},
+  {id:'R10', name:'大奖池普惠', cf:0.85, priority:7,
+   desc:'大型奖池提升中奖概率',
+   conds:[{key:'pool',op:'==',val:'large'}],
+   act:{prize:'二等奖', delta:+8}},
+  {id:'R11', name:'小型奖池稀缺', cf:0.75, priority:4,
+   desc:'小型奖池降低特等奖',
+   conds:[{key:'pool',op:'==',val:'small'}],
+   act:{prize:'特等奖', delta:-3}},
+  {id:'R12', name:'多重活跃VIP', cf:0.96, priority:12,
+   desc:'VIP 且高活跃：特等奖暴增',
+   conds:[{key:'level',op:'in',val:['vip','svip']},{key:'active',op:'>=',val:70}],
+   act:{prize:'特等奖', delta:+10}},
+  {id:'R13', name:'坚持就是胜利', cf:0.90, priority:11,
+   desc:'多次参与+久未中奖：一等奖提升',
+   conds:[{key:'times',op:'>=',val:10},{key:'since',op:'>=',val:8}],
+   act:{prize:'一等奖', delta:+14}},
+  {id:'R14', name:'公平性约束', cf:1.00, priority:20,
+   desc:'任何奖品权重不低于 2%（防止规则过度倾斜）',
+   conds:[{key:'__always__',op:'==',val:true}],
+   act:{type:'floor', value:2}},
+  {id:'R15', name:'彩蛋规则', cf:0.99, priority:15,
+   desc:'隐藏彩蛋：当所有条件完美时触发神秘奖励',
+   conds:[{key:'active',op:'==',val:100},{key:'level',op:'==',val:'svip'},
+          {key:'since',op:'>=',val:66}],
+   act:{type:'egg', prize:'👑 神秘大奖 · SOLCAT 至尊', icon:'🌟'}},
+];
+
+// ============ 推理引擎 ============
+class ExpertEngine {
+  constructor(){
+    this.facts = {};
+    this.trace = [];
+    this.weights = {};
+    this.fired = [];
+    this.strategy = 'fairness';
+  }
+  log(kind, msg, ruleId){
+    this.trace.push({kind, msg, ruleId, t:Date.now()});
+    this.renderTrace();
+  }
+  combine(cf1, cf2){
+    if(cf1>=0&&cf2>=0) return cf1+cf2-cf1*cf2;
+    if(cf1<0&&cf2<0) return cf1+cf2+cf1*cf2;
+    const d=1-Math.min(Math.abs(cf1),Math.abs(cf2));
+    return d===0?0:(cf1+cf2)/d;
+  }
+  // 正向链推理
+  infer(facts, strategy){
+    this.facts = facts; this.strategy = strategy;
+    this.trace = []; this.fired = [];
+    this.weights = {};
+    PRIZES.forEach(p=>this.weights[p.name]=p.weight);
+    this.log('goal', `推理开始 · 策略=${strategy}`, null);
+    this.log('assert', `载入事实: ${JSON.stringify(facts)}`, null);
+
+    // 收集可触发规则
+    let agenda = [];
+    RULES.forEach(rule=>{
+      if(!rule.conds.every(c=>{
+        const f = facts[c.key];
+        return f!==undefined && OPERATORS[c.op](f, c.val);
+      })) return;
+      agenda.push(rule);
+    });
+    this.log('assert', `匹配到 ${agenda.length} 条候选规则`, null);
+
+    // 冲突消解
+    agenda.sort((a,b)=>{
+      if(strategy==='priority') return b.priority-a.priority;
+      if(strategy==='recency') return (b.id.charCodeAt(2)||0)-(a.id.charCodeAt(2)||0);
+      if(strategy==='random') return Math.random()-.5;
+      // 公平性：CF 高且 delta 小的优先（温和调整）
+      return (b.cf-(Math.abs(b.act.delta||0)/100))-(a.cf-(Math.abs(a.act.delta||0)/100));
+    });
+
+    // 逐条触发
+    agenda.forEach(rule=>{
+      this.log('fire', `触发规则 [${rule.id}] ${rule.name}`, rule.id);
+      const act = rule.act;
+      if(act.type==='floor'){
+        Object.keys(this.weights).forEach(k=>{
+          this.weights[k]=Math.max(this.weights[k], act.value);
+        });
+        this.log('assert', `应用约束: 所有权重下限 ${act.value}%`, rule.id);
+      } else if(act.type==='egg'){
+        this.log('warn', `🌟 彩蛋规则激活: ${act.prize}`, rule.id);
+        this.eggPrize = act;
+      } else {
+        const old = this.weights[act.prize];
+        const delta = act.delta * rule.cf;  // CF 调节调整幅度
+        this.weights[act.prize] = Math.max(1, old + delta);
+        this.log('assert', `${act.prize}: ${old.toFixed(1)}% → ${this.weights[act.prize].toFixed(1)}% (Δ${delta>0?'+':''}${delta.toFixed(1)})`, rule.id);
+      }
+      this.fired.push(rule.id);
+    });
+
+    // 彩蛋规则优先
+    if(this.eggPrize){
+      this.log('goal', `彩蛋规则命中，直接颁发: ${this.eggPrize.prize}`, 'R15');
+      return {prize:this.eggPrize.prize, icon:this.eggPrize.icon, cf:1.0,
+              why:`规则 R15「彩蛋规则」被激活：活跃度=100、SVIP、66 次未中奖。这几乎不可能——但你做到了。`};
+    }
+
+    // 归一化 + 加权随机抽样
+    const total = Object.values(this.weights).reduce((a,b)=>a+b,0);
+    let r = Math.random()*total;
+    let selected = PRIZES[0].name;
+    for(const [k,w] of Object.entries(this.weights)){
+      r -= w;
+      if(r<=0){ selected=k; break; }
+    }
+    const prize = PRIZES.find(p=>p.name===selected);
+    // 计算推理置信度：命中奖品的最终权重占比
+    const cf = Math.min(0.99, this.weights[selected]/total);
+    const topRule = agenda[0];
+    const why = topRule
+      ? `规则 [${topRule.id}]「${topRule.name}」(${topRule.desc}) 优先级最高，CF=${topRule.cf}。共 ${agenda.length} 条规则参与推理，${this.fired.length} 条被激活。`
+      : `无规则命中，使用基础权重分布，纯随机抽取。`;
+    this.log('goal', `结论: ${selected} (置信度 ${(cf*100).toFixed(1)}%)`, topRule?topRule.id:null);
+    return {prize:selected, icon:prize.icon, cf, why};
+  }
+  // 香农熵（衡量公平性）
+  entropy(){
+    const total = Object.values(this.weights).reduce((a,b)=>a+b,0)||1;
+    let h=0;
+    Object.values(this.weights).forEach(w=>{
+      const p=w/total;
+      if(p>0) h -= p*Math.log2(p);
+    });
+    return h;
+  }
+  renderTrace(){
+    const el = document.getElementById('trace');
+    if(!el) return;
+    el.innerHTML = this.trace.map(s=>
+      `<div class="${s.kind}">[${s.kind}] ${s.msg}</div>`).join('');
+    el.scrollTop = el.scrollHeight;
+  }
+}
+
+// ============ UI 交互 ============
+const engine = new ExpertEngine();
+let stats = {draws:0, cfSum:0, rulesFired:0};
+let rotation = 0;
+
+function buildWheel(){
+  const wheel = document.getElementById('wheel');
+  const n = PRIZES.length;
+  const seg = 360/n;
+  let stops = [];
+  PRIZES.forEach((p,i)=>{
+    stops.push(`${p.color} ${i*seg}deg ${(i+1)*seg}deg`);
+  });
+  wheel.style.background = `conic-gradient(${stops.join(',')})`;
+  // 添加文字标签
+  wheel.innerHTML = PRIZES.map((p,i)=>{
+    const angle = i*seg + seg/2;
+    return `<div style="position:absolute;top:50%;left:50%;width:140px;text-align:center;
+      transform:translate(-50%,-50%) rotate(${angle}deg) translateY(-100px) rotate(${-angle}deg);
+      color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 3px #000">${p.name}</div>`;
+  }).join('');
+}
+
+function getFacts(){
+  return {
+    level: document.getElementById('fLevel').value,
+    times: +document.getElementById('fTimes').value,
+    since: +document.getElementById('fSince').value,
+    active: +document.getElementById('fActive').value,
+    pool: document.getElementById('fPool').value,
+  };
+}
+
+function draw(){
+  const btn = document.getElementById('drawBtn');
+  btn.disabled = true;
+  const facts = getFacts();
+  const strategy = document.getElementById('fStrategy').value;
+  const result = engine.infer(facts, strategy);
+
+  // 转动转盘
+  const idx = PRIZES.findIndex(p=>p.name===result.prize);
+  const seg = 360/PRIZES.length;
+  const target = (PRIZES.length-idx)*seg + seg/2;  // 指针对准
+  rotation += 360*5 + (target - (rotation%360) + 360)%360;
+  document.getElementById('wheel').style.transform = `rotate(${rotation}deg)`;
+
+  setTimeout(()=>{
+    // 显示结果
+    document.getElementById('rIcon').textContent = result.icon;
+    document.getElementById('rPrize').textContent = result.prize;
+    document.getElementById('rCF').textContent = `推理置信度 ${(result.cf*100).toFixed(1)}%`;
+    document.getElementById('rWhy').innerHTML = `<b>为什么是这个结果？</b><br>${result.why}`;
+    document.getElementById('result').classList.add('show');
+    document.getElementById('centerPrize').textContent = result.icon;
+
+    // 更新统计
+    stats.draws++; stats.cfSum+=result.cf; stats.rulesFired+=engine.fired.length;
+    document.getElementById('statDraws').textContent = stats.draws;
+    document.getElementById('statRules').textContent = stats.rulesFired;
+    document.getElementById('statCF').textContent = (stats.cfSum/stats.draws*100).toFixed(0)+'%';
+    document.getElementById('statEntropy').textContent = engine.entropy().toFixed(2);
+    btn.disabled = false;
+  }, 4200);
+}
+
+function audit(){
+  document.getElementById('result').classList.remove('show');
+  const facts = getFacts();
+  engine.infer(facts, document.getElementById('fStrategy').value);
+  const total = Object.values(engine.weights).reduce((a,b)=>a+b,0);
+  let html = `<b style="color:#ffca28">公平性审计报告</b><br><br>`;
+  PRIZES.forEach(p=>{
+    const w = engine.weights[p.name];
+    const pct = (w/total*100).toFixed(1);
+    const bar = '█'.repeat(Math.round(pct/3));
+    html += `${p.icon} ${p.name.padEnd(6,'　')} ${pct.padStart(5)}% ${bar}<br>`;
+  });
+  html += `<br>香农熵 H = <b style="color:#26a69a">${engine.entropy().toFixed(3)}</b> `;
+  html += `(最大值 ${Math.log2(PRIZES.length).toFixed(3)})<br>`;
+  html += `公平度 = <b style="color:#26a69a">${(engine.entropy()/Math.log2(PRIZES.length)*100).toFixed(1)}%</b><br>`;
+  html += `<br>激活规则: ${engine.fired.join(', ')||'无'}`;
+  document.getElementById('rIcon').textContent = '📋';
+  document.getElementById('rPrize').textContent = '审计报告';
+  document.getElementById('rCF').textContent = `公平度 ${(engine.entropy()/Math.log2(PRIZES.length)*100).toFixed(1)}%`;
+  document.getElementById('rWhy').innerHTML = html;
+  document.getElementById('result').classList.add('show');
+}
+
+function reset(){
+  stats={draws:0,cfSum:0,rulesFired:0};
+  rotation=0;
+  document.getElementById('wheel').style.transform='rotate(0deg)';
+  document.getElementById('statDraws').textContent='0';
+  document.getElementById('statRules').textContent='0';
+  document.getElementById('statCF').textContent='—';
+  document.getElementById('statEntropy').textContent='—';
+  document.getElementById('centerPrize').textContent='?';
+  engine.trace=[]; engine.renderTrace();
+  document.getElementById('trace').innerHTML='<div class="s">等待抽奖…</div>';
+}
+
+function renderRules(){
+  document.getElementById('ruleCount').textContent = RULES.length;
+  document.getElementById('rules').innerHTML = RULES.map(r=>{
+    const conds = r.conds.map(c=>`${c.key}${c.op}${JSON.stringify(c.val)}`).join(' ∧ ');
+    return `<div class="rule-item"><span class="rid">[${r.id}]</span> <span class="rcf">CF=${r.cf}</span><br>
+      IF ${conds}<br><span class="rdesc">→ ${r.desc}</span></div>`;
+  }).join('');
+}
+
+// 彩蛋引擎（内联精简版）
+(function(){
+  const K=['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+  let s=[];
+  addEventListener('keydown',e=>{
+    const k=e.key.length===1?e.key.toLowerCase():e.key;
+    s.push(k); if(s.length>10)s.shift();
+    if(K.every((v,i)=>s[i]===v)){
+      s=[];
+      const d=document.createElement('div');
+      d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.9);display:grid;place-items:center;z-index:999;color:#ffca28;font:20px monospace;text-align:center;line-height:2';
+      d.innerHTML='🌟 SOLCAT EASTER EGG 🌟<br><span style="color:#26a69a">规则 R15 已被你发现</span><br><small style="color:#888"> Expert System v2.0 · 彩蛋密码: SOLCAT-ES-2K26</small><br><button onclick="this.parentNode.remove()" style="padding:10px 24px;margin-top:20px;background:#26a69a;color:#fff;border:0;border-radius:8px;cursor:pointer">关闭</button>';
+      document.body.appendChild(d);
+    }
+    if(e.ctrlKey&&e.shiftKey&&(e.key==='T'||e.key==='t')){
+      e.preventDefault(); document.body.classList.toggle('cyber');
+    }
+  });
+  document.getElementById('eggHint').onclick=()=>{
+    alert('☠ 彩蛋秘籍\n\n1. Konami 秘籍：↑↑↓↓←→←→BA\n2. Ctrl+Shift+T：赛博主题\n3. 设置：活跃度=100、SVIP、66次未中奖 → 触发 R15 神秘大奖');
+  };
+})();
+const cyc=document.createElement('style');
+cyc.textContent='body.cyber{filter:invert(1) hue-rotate(180deg)}';
+document.head.appendChild(cyc);
+
+// 初始化
+buildWheel();
+renderRules();
+document.getElementById('drawBtn').onclick=draw;
+document.getElementById('auditBtn').onclick=audit;
+document.getElementById('resetBtn').onclick=reset;
+console.log('%c🌟 SOLCAT EXPERT LOTTERY v2.0 — 规则驱动，公平可审计','color:#26a69a;font-size:14px;font-weight:bold');
+</script>
+</body>
+</html>
